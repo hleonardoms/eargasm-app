@@ -6,11 +6,6 @@ const DB_RANGE = 18;
 const MAX_BANDS = 32;
 
 const band = (type, freq, gain = 0, q = 1) => ({ type, freq, gain, q, enabled: true });
-const comp = (threshold, ratio, attack, release, knee, makeup, enabled = true) =>
-  ({ enabled, threshold, ratio, attack, release, knee, makeup });
-// Noise cleanup: RNNoise denoiser (amount in %) and noise gate (threshold/range in dB).
-const clean = (denoise, amount = 100, gate = false, gateThreshold = -50, gateRange = -30) =>
-  ({ denoise, amount, gate, gateThreshold, gateRange });
 
 const FLAT_BANDS = [band('lowshelf', 80, 0, 0.707), band('peaking', 250), band('peaking', 1000), band('peaking', 4000), band('highshelf', 10000, 0, 0.707)];
 
@@ -22,6 +17,20 @@ const BUILTIN_PRESETS = {
   'Forma V': { preamp: -5, bands: [band('lowshelf', 120, 5, 0.707), band('peaking', 1000, -3, 0.8), band('highshelf', 8000, 5, 0.707)] },
   'Loudness': { preamp: -6, bands: [band('lowshelf', 80, 6, 0.707), band('highshelf', 10000, 4, 0.707)] },
   'Menos graves': { preamp: 0, bands: [band('lowshelf', 150, -6, 0.707)] },
+  // MacBook Pro 14" M3 Max (Mac15,8) built-in speakers. macOS already applies Apple's own
+  // per-model speaker DSP, so this is a gentle voicing on top of it, not a correction of the
+  // raw drivers (Asahi's j314 EQ would double-correct). Notebookcheck rates them linear from
+  // 100 Hz to 16 kHz with less even bass. A 60 Hz high-pass keeps sub-bass the woofers cannot
+  // play away from macOS's limiter (less pumping), 120 Hz fills the usable upper bass,
+  // 300 Hz trims chassis boxiness and a mild shelf restores air above 10 kHz.
+  'MacBook Pro 14" (altavoces)': { preamp: -2, bands: [band('highpass', 60, 0, 0.707), band('peaking', 120, 2, 1.0), band('peaking', 300, -1.5, 1.2), band('highshelf', 10000, 1.5, 0.707)] },
+  // Apple AirPods Max (Lightning and USB-C share the same acoustics). AutoEQ fits to the
+  // Harman over-ear target. oratory1990 (GRAS 45CA) is the reference measurement; the
+  // RTINGS one (B&K 5128 head) is a second opinion from a different rig. Preamps are the
+  // AutoEQ README values, which keep the peak just below 0 dB. Over Bluetooth Apple's
+  // Adaptive EQ is always on, so the correction is approximate; it is most exact wired.
+  'AirPods Max (oratory1990)': { preamp: -4.8, bands: [band('lowshelf', 105, -3.0, 0.7), band('peaking', 66, 0.6, 1.65), band('peaking', 218, -2.9, 1.41), band('peaking', 1031, -3.2, 0.99), band('peaking', 3185, 3.1, 0.56), band('peaking', 4045, 2.1, 5.82), band('peaking', 4834, -1.8, 6.0), band('peaking', 7273, 3.6, 2.41), band('peaking', 9508, 2.7, 2.2), band('highshelf', 10000, -5.5, 0.7)] },
+  'AirPods Max (RTINGS)': { preamp: -5.7, bands: [band('lowshelf', 105, -2.1, 0.7), band('peaking', 91, 1.0, 1.98), band('peaking', 207, -1.3, 1.3), band('peaking', 365, 1.2, 2.6), band('peaking', 414, -1.7, 0.23), band('peaking', 621, 0.7, 2.98), band('peaking', 1895, 2.9, 2.72), band('peaking', 5092, 5.9, 1.63), band('peaking', 9875, -3.4, 2.73)] },
   // PreSonus Eris E3.5 (gen 1): REW EQ from Erin's Audio Corner Klippel/CEA-2034 data.
   // Assumes rear HF/LF trims at 0 dB and the port open. The first two bands form a
   // 4th-order Butterworth high-pass at 55 Hz (Q 0.541 + 1.307): below that the 3.5" woofer
@@ -32,71 +41,21 @@ const BUILTIN_PRESETS = {
   'Eris E3.5 (Erin, puerto tapado)': { preamp: 0, bands: [band('highpass', 55, 0, 0.541), band('highpass', 55, 0, 1.307), band('peaking', 94.5, -7.0, 2.0), band('peaking', 1065, -3.3, 2.054), band('peaking', 1665, -6.7, 4.054), band('peaking', 3130, -3.2, 1.56), band('peaking', 6970, -4.2, 1.182)] },
 };
 
-// Voice presets for calls: a high-pass removes rumble and desk thumps, a cut around
-// 200-400 Hz removes boxiness, a presence lift around 3 kHz helps intelligibility, and
-// the compressor evens out loud and quiet passages.
-const MIC_PRESETS = {
-  'Plano': { preamp: 0, bands: FLAT_BANDS, comp: comp(-24, 3, 10, 150, 6, 0, false), clean: clean(false) },
-  'Voz clara (llamadas)': { preamp: 0, bands: [band('highpass', 90, 0, 0.707), band('peaking', 220, -2.5, 1.2), band('peaking', 3200, 3, 1), band('highshelf', 10000, 1.5, 0.707)], comp: comp(-26, 3, 8, 160, 6, 6), clean: clean(true) },
-  'Voz cálida': { preamp: 0, bands: [band('highpass', 70, 0, 0.707), band('lowshelf', 150, 2, 0.707), band('peaking', 400, -2, 1.4), band('peaking', 2800, 1.5, 1), band('highshelf', 9000, -1, 0.707)], comp: comp(-24, 2.5, 12, 200, 8, 5), clean: clean(true, 80) },
-  'Locutor / radio': { preamp: 0, bands: [band('highpass', 75, 0, 0.707), band('lowshelf', 120, 3, 0.707), band('peaking', 300, -3, 1.3), band('peaking', 4000, 4, 1), band('highshelf', 10000, 2, 0.707)], comp: comp(-30, 5, 4, 120, 6, 10), clean: clean(true, 100, true, -50, -25) },
-  'Sala con ruido': { preamp: 0, bands: [band('highpass', 140, 0, 0.707), band('peaking', 300, -3, 1), band('peaking', 2500, 3, 1), band('lowpass', 9000, 0, 0.707)], comp: comp(-28, 4, 5, 120, 6, 8), clean: clean(true, 100, true, -45, -40) },
-};
-
-const CLEAN_PARAMS = [
-  { k: 'amount', label: 'Intensidad', min: 0, max: 100, step: 5, unit: '%', group: 'denoise' },
-  { k: 'gateThreshold', label: 'Umbral', min: -80, max: -10, step: 1, unit: 'dB', group: 'gate' },
-  { k: 'gateRange', label: 'Atenuación', min: -80, max: 0, step: 1, unit: 'dB', group: 'gate' },
-];
-
-const COMP_PARAMS = [
-  { k: 'threshold', label: 'Umbral', min: -60, max: 0, step: 0.5, unit: 'dB' },
-  { k: 'ratio', label: 'Ratio', min: 1, max: 20, step: 0.1, unit: ':1' },
-  { k: 'attack', label: 'Ataque', min: 0.5, max: 100, step: 0.5, unit: 'ms' },
-  { k: 'release', label: 'Liberación', min: 10, max: 1000, step: 5, unit: 'ms' },
-  { k: 'knee', label: 'Rodilla', min: 0, max: 12, step: 0.5, unit: 'dB' },
-  { k: 'makeup', label: 'Ganancia', min: 0, max: 24, step: 0.5, unit: 'dB' },
-];
-
-// Per-tab configuration: engine commands, presets and the gain range of the side slider.
-const CHAINS = {
-  system: {
-    presets: BUILTIN_PRESETS, defaultPreset: 'Plano', gainRange: [-24, 12], gainLabel: 'PREAMP',
-    cmd: { eq: 'eq', start: 'start', stop: 'stop', buffer: 'buffer' },
-  },
-  mic: {
-    presets: MIC_PRESETS, defaultPreset: 'Voz clara (llamadas)', gainRange: [-12, 24], gainLabel: 'GANANCIA',
-    cmd: { eq: 'micEq', start: 'micStart', stop: 'micStop', buffer: 'micBuffer' },
-  },
-};
+const DEFAULT_PRESET = 'Plano';
+const GAIN_RANGE = [-24, 12];
 
 const state = {
-  tab: 'system',
   locked: false,
-  system: {
-    enabled: true, bypass: false, bands: clone(FLAT_BANDS), preamp: 0,
-    preset: 'Plano', presets: {}, outputUID: null, bufferFrames: 512,
-  },
-  mic: {
-    enabled: false, bypass: false, bands: clone(MIC_PRESETS['Voz clara (llamadas)'].bands), preamp: 0,
-    comp: clone(MIC_PRESETS['Voz clara (llamadas)'].comp),
-    clean: clone(MIC_PRESETS['Voz clara (llamadas)'].clean),
-    preset: 'Voz clara (llamadas)', presets: {}, inputUID: null, cableUID: null, bufferFrames: 256,
-    monitor: false, monitorGain: 0,
-  },
+  enabled: true, bypass: false, bands: clone(FLAT_BANDS), preamp: 0,
+  preset: DEFAULT_PRESET, presets: {}, outputUID: null, bufferFrames: 512,
 };
 
-const devices = { outputs: [], inputs: [], defaultOutputUID: null, defaultInputUID: null };
-const engines = {
-  system: { running: false, sampleRate: 48000, latency: null, deviceName: null },
-  mic: { running: false, sampleRate: 48000, latency: null, deviceName: null, cableName: null, monitoring: false, denoiseAvailable: true },
-};
-const spectra = { system: [], mic: [] };
-const selectedBand = { system: 0, mic: 0 };
-const silentSince = { system: null, mic: null };
-const bannerDismissed = { system: false, mic: false };
-let micInputPeak = 0;
-let grDB = 0;
+const devices = { outputs: [], defaultOutputUID: null };
+const engine = { running: false, sampleRate: 48000, latency: null, deviceName: null };
+let spectrum = [];
+let selected = 0;
+let silentSince = null;
+let bannerDismissed = false;
 
 const $ = (id) => document.getElementById(id);
 function clone(v) { return JSON.parse(JSON.stringify(v)); }
@@ -104,50 +63,30 @@ function clamp(v, lo, hi) { return Math.min(Math.max(v, lo), hi); }
 function fmtFreq(f) { return f >= 1000 ? `${+(f / 1000).toFixed(f >= 10000 ? 1 : 2)} kHz` : `${Math.round(f)} Hz`; }
 function fmtDB(db) { return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`; }
 
-const cur = () => state[state.tab];
-const eng = () => engines[state.tab];
-const chain = () => CHAINS[state.tab];
-const isMic = () => state.tab === 'mic';
-const getSelected = () => selectedBand[state.tab];
-const setSelected = (i) => { selectedBand[state.tab] = i; };
+const getSelected = () => selected;
+const setSelected = (i) => { selected = i; };
 
 // ---------- Engine sync ----------
 
-function eqCommand(tab) {
-  const c = state[tab];
-  return { cmd: CHAINS[tab].cmd.eq, bands: c.bands, preamp: c.preamp, bypass: c.bypass };
-}
+const eqCommand = () => ({ cmd: 'eq', bands: state.bands, preamp: state.preamp, bypass: state.bypass });
+const runCommand = () => (state.enabled
+  ? { cmd: 'start', outputUID: state.outputUID, bufferFrames: state.bufferFrames }
+  : { cmd: 'stop' });
 
-function runCommand(tab) {
-  const c = state[tab];
-  if (!c.enabled) return { cmd: CHAINS[tab].cmd.stop };
-  return tab === 'mic'
-    ? { cmd: 'micStart', inputUID: c.inputUID, outputUID: c.cableUID, bufferFrames: c.bufferFrames }
-    : { cmd: 'start', outputUID: c.outputUID, bufferFrames: c.bufferFrames };
-}
-
-const compCommand = () => ({ cmd: 'micComp', ...state.mic.comp });
-const cleanCommand = () => ({ cmd: 'micClean', ...state.mic.clean, amount: state.mic.clean.amount / 100 });
-const monitorCommand = () => ({ cmd: 'micMonitor', enabled: state.mic.monitor, gain: state.mic.monitorGain });
-
-const eqQueued = new Set();
-function pushEQ(tab = state.tab) {
-  if (!eqQueued.has(tab)) {
-    eqQueued.add(tab);
+let eqQueued = false;
+function pushEQ() {
+  if (!eqQueued) {
+    eqQueued = true;
     requestAnimationFrame(() => {
-      eqQueued.delete(tab);
-      window.eargasm.send(eqCommand(tab));
-      if (tab === 'mic') {
-        window.eargasm.send(compCommand());
-        window.eargasm.send(cleanCommand());
-      }
+      eqQueued = false;
+      window.eargasm.send(eqCommand());
     });
   }
   scheduleSave();
 }
 
-function pushRun(tab = state.tab) {
-  window.eargasm.send(runCommand(tab));
+function pushRun() {
+  window.eargasm.send(runCommand());
   scheduleSave();
 }
 
@@ -158,87 +97,48 @@ function scheduleSave() {
 }
 
 function changed() {
-  const c = cur();
+  const c = state;
   if (!c.preset.endsWith(' *')) c.preset = `${c.preset} *`;
   renderPresets();
   pushEQ();
   draw();
 }
 
-// ---------- Tabs ----------
-
-function setTab(tab) {
-  if (state.tab === tab) return;
-  state.tab = tab;
-  drag = null;
-  showTooltip(-1);
-  resetMeters();
-  renderAll();
-  scheduleSave();
-}
-
-document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => setTab(btn.dataset.tab)));
-
 // ---------- Toolbar ----------
 
 function renderToolbar() {
-  const c = cur(), e = eng();
-  document.body.dataset.tab = state.tab;
-  document.querySelectorAll('.tab').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === state.tab);
-    const t = btn.dataset.tab;
-    btn.querySelector('.tab-dot').classList.toggle('on', state[t].enabled && engines[t].running);
-  });
-
+  const c = state, e = engine;
   const power = $('power');
   power.classList.toggle('on', c.enabled && e.running);
   power.querySelector('.label').textContent = c.enabled ? (e.running ? 'Activo' : 'Iniciando…') : 'Apagado';
-  power.title = isMic() ? 'Activar / desactivar el procesado del micrófono' : 'Activar / desactivar el ecualizador';
   $('bypass').classList.toggle('active', c.bypass);
-  $('bypass').title = isMic() ? 'Enviar el micrófono sin procesar (B)' : 'Escuchar sin ecualización (B)';
 
-  const [gMin, gMax] = chain().gainRange;
+  const [gMin, gMax] = GAIN_RANGE;
   for (const el of [$('preampRange'), $('preampValue')]) { el.min = gMin; el.max = gMax; }
   $('preampRange').value = c.preamp;
   $('preampValue').value = c.preamp.toFixed(1);
-  $('preampTitle').textContent = chain().gainLabel;
 
-  $('deviceLabel').textContent = isMic() ? 'Entrada' : 'Salida';
   $('buffer').value = String(c.bufferFrames);
   $('buffer').disabled = !c.enabled;
-  $('monitor').classList.toggle('active', state.mic.monitor);
-  $('monitor').querySelector('.label').textContent = state.mic.monitor
-    ? (engines.mic.monitoring ? 'Escuchándome' : 'Escucharme…') : 'Escucharme';
-  $('monitorGain').value = state.mic.monitorGain;
-  $('compEnabled').checked = state.mic.comp.enabled;
 
   renderLatency();
   renderStatus();
 }
 
 function renderLatency() {
-  const c = cur(), e = eng(), l = e.latency;
+  const c = state, e = engine, l = e.latency;
   const lat = $('latency');
-  const label = isMic() ? 'Retardo' : 'Retardo del EQ';
+  const label = 'Retardo del EQ';
   if (c.enabled && e.running && l) {
     lat.innerHTML = `${label}: <b>≈ ${l.addedMs.toFixed(1)} ms</b>`;
-    lat.title = isMic()
-      ? [
-        `Retardo del micrófono hasta las otras apps: ≈ ${l.addedMs.toFixed(1)} ms`,
-        `  · Captura del micrófono: ${l.captureMs.toFixed(1)} ms`,
-        `  · Búfer de proceso: ${l.bufferFrames} muestras (${l.bufferMs.toFixed(1)} ms)`,
-        `  · Supresión de ruido IA: ${(l.denoiseMs || 0).toFixed(1)} ms`,
-        `  · Salida a BlackHole: ${l.outputMs.toFixed(1)} ms`,
-        '  · EQ, compresor y puerta: 0 ms',
-      ].join('\n')
-      : [
-        `Retardo añadido por Eargasm: ≈ ${l.addedMs.toFixed(1)} ms`,
-        `  · Búfer de proceso: ${l.bufferFrames} muestras (${l.bufferMs.toFixed(1)} ms)`,
-        `  · Captura del sistema: ${l.captureMs.toFixed(1)} ms`,
-        '  · Filtros EQ (IIR): 0 ms',
-        `Latencia de la salida (existe con o sin EQ): ${l.outputMs.toFixed(1)} ms`,
-        'Bluetooth puede añadir más retardo que el dispositivo no informa.',
-      ].join('\n');
+    lat.title = [
+      `Retardo añadido por Eargasm: ≈ ${l.addedMs.toFixed(1)} ms`,
+      `  · Búfer de proceso: ${l.bufferFrames} muestras (${l.bufferMs.toFixed(1)} ms)`,
+      `  · Captura del sistema: ${l.captureMs.toFixed(1)} ms`,
+      '  · Filtros EQ (IIR): 0 ms',
+      `Latencia de la salida (existe con o sin EQ): ${l.outputMs.toFixed(1)} ms`,
+      'Bluetooth puede añadir más retardo que el dispositivo no informa.',
+    ].join('\n');
   } else {
     lat.textContent = c.enabled ? '' : `${label}: 0 ms (apagado)`;
     lat.title = '';
@@ -246,21 +146,13 @@ function renderLatency() {
 }
 
 function renderStatus() {
-  const c = cur(), e = eng();
+  const c = state, e = engine;
   const status = $('status');
   const rate = `${(e.sampleRate / 1000).toFixed(1)} kHz`;
   const bypass = c.bypass ? ' · BYPASS' : '';
-  if (c.enabled && e.running) {
-    status.textContent = isMic()
-      ? `${e.deviceName} → ${e.cableName} · ${rate}${bypass}`
-      : `${e.deviceName} · ${rate}${bypass}`;
-  } else if (c.enabled) {
-    status.textContent = 'Conectando…';
-  } else {
-    status.textContent = isMic()
-      ? 'Micrófono apagado: las apps reciben el micrófono sin procesar'
-      : 'Ecualizador apagado: el audio sale sin procesar';
-  }
+  if (c.enabled && e.running) status.textContent = `${e.deviceName} · ${rate}${bypass}`;
+  else if (c.enabled) status.textContent = 'Conectando…';
+  else status.textContent = 'Ecualizador apagado: el audio sale sin procesar';
 }
 
 function fillSelect(sel, firstLabel, list, value) {
@@ -272,25 +164,17 @@ function fillSelect(sel, firstLabel, list, value) {
 }
 
 function renderDevices() {
-  if (isMic()) {
-    const def = devices.inputs.find((d) => d.uid === devices.defaultInputUID);
-    fillSelect($('device'), `Micrófono del sistema${def ? ` (${def.name})` : ''}`, devices.inputs, state.mic.inputUID);
-  } else {
-    const def = devices.outputs.find((d) => d.uid === devices.defaultOutputUID);
-    fillSelect($('device'), `Salida del sistema${def ? ` (${def.name})` : ''}`, devices.outputs, state.system.outputUID);
-  }
-  const cable = devices.outputs.find((d) => /blackhole/i.test(d.name));
-  fillSelect($('cable'), cable ? `Automático (${cable.name})` : 'Automático (BlackHole no instalado)',
-    devices.outputs, state.mic.cableUID);
+  const def = devices.outputs.find((d) => d.uid === devices.defaultOutputUID);
+  fillSelect($('device'), `Salida del sistema${def ? ` (${def.name})` : ''}`, devices.outputs, state.outputUID);
 }
 
 function allPresets() {
-  return { ...chain().presets, ...cur().presets };
+  return { ...BUILTIN_PRESETS, ...state.presets };
 }
 
 function renderPresets() {
   const sel = $('preset');
-  const c = cur();
+  const c = state;
   sel.innerHTML = '';
   const group = (label, names) => {
     if (!names.length) return;
@@ -299,7 +183,7 @@ function renderPresets() {
     for (const n of names) g.append(new Option(n, n));
     sel.append(g);
   };
-  group('Predefinidos', Object.keys(chain().presets));
+  group('Predefinidos', Object.keys(BUILTIN_PRESETS));
   group('Mis presets', Object.keys(c.presets));
   if (!allPresets()[c.preset]) sel.append(new Option(c.preset, c.preset));
   sel.value = c.preset;
@@ -309,11 +193,9 @@ function renderPresets() {
 function applyPreset(name) {
   const p = allPresets()[name];
   if (!p) return;
-  const c = cur();
+  const c = state;
   c.bands = clone(p.bands);
   c.preamp = p.preamp;
-  if (isMic() && p.comp) c.comp = clone(p.comp);
-  if (isMic() && p.clean) c.clean = clone(p.clean);
   c.preset = name;
   setSelected(0);
   renderAll();
@@ -324,7 +206,7 @@ function applyPreset(name) {
 
 function renderBands() {
   const wrap = $('bands');
-  const c = cur();
+  const c = state;
   wrap.innerHTML = '';
   c.bands.forEach((b, i) => {
     const color = COLORS[i % COLORS.length];
@@ -371,19 +253,18 @@ function renderBands() {
 }
 
 // While locked, everything that changes the processing is disabled; power, bypass,
-// devices and monitoring stay usable.
+// and the output device stay usable.
 function applyLock() {
   const locked = state.locked;
   document.body.classList.toggle('locked', locked);
   const lock = $('lock');
   lock.classList.toggle('on', locked);
   lock.title = locked ? 'Ajustes bloqueados: clic para desbloquear (L)' : 'Bloquear ajustes (L)';
-  const controls = [...$('bands').querySelectorAll('input, select, button'), ...$('comp').querySelectorAll('input'),
-    ...$('clean').querySelectorAll('input'),
+  const controls = [...$('bands').querySelectorAll('input, select, button'),
     $('preampRange'), $('preampValue'), $('autoPreamp'), $('preset'), $('savePreset'), $('resetBands')];
   controls.forEach((c) => { c.disabled = locked; });
-  $('addBand').disabled = locked || cur().bands.length >= MAX_BANDS;
-  $('deletePreset').disabled = locked || !cur().presets[cur().preset];
+  $('addBand').disabled = locked || state.bands.length >= MAX_BANDS;
+  $('deletePreset').disabled = locked || !state.presets[state.preset];
   if (locked) { drag = null; showTooltip(-1); }
 }
 
@@ -402,14 +283,14 @@ function highlightSelected() {
 function syncBandCard(i) {
   const el = $('bands').children[i];
   if (!el) return;
-  const b = cur().bands[i];
+  const b = state.bands[i];
   el.querySelector('[data-k=freq]').value = Math.round(b.freq);
   el.querySelector('[data-k=gain]').value = b.gain.toFixed(1);
   el.querySelector('[data-k=q]').value = b.q.toFixed(2);
 }
 
 function addBand(freq = 1000, gain = 0) {
-  const bands = cur().bands;
+  const bands = state.bands;
   if (bands.length >= MAX_BANDS) return;
   bands.push(band('peaking', freq, gain, 1));
   bands.sort((a, b) => a.freq - b.freq);
@@ -419,159 +300,11 @@ function addBand(freq = 1000, gain = 0) {
 }
 
 function removeBand(i) {
-  const bands = cur().bands;
+  const bands = state.bands;
   bands.splice(i, 1);
   setSelected(clamp(getSelected(), 0, bands.length - 1));
   renderBands();
   changed();
-}
-
-// ---------- Noise cleanup panel ----------
-
-function renderCleanup() {
-  const c = state.mic.clean;
-  $('denoiseEnabled').checked = c.denoise;
-  $('gateEnabled').checked = c.gate;
-  for (const p of CLEAN_PARAMS) {
-    const wrap = $(p.group === 'denoise' ? 'denoiseParams' : 'gateParams');
-    let input = wrap.querySelector(`[data-k=${p.k}]`);
-    if (!input) {
-      const row = document.createElement('label');
-      row.className = 'comp-row';
-      row.innerHTML = `
-        <span class="comp-label">${p.label}<b data-v="${p.k}"></b></span>
-        <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" data-k="${p.k}">`;
-      input = row.querySelector('input');
-      input.addEventListener('input', () => {
-        state.mic.clean[p.k] = parseFloat(input.value);
-        syncCleanup();
-        changed();
-      });
-      wrap.append(row);
-    }
-    input.value = c[p.k];
-  }
-  syncCleanup();
-  applyLock();
-}
-
-function syncCleanup() {
-  const c = state.mic.clean;
-  for (const p of CLEAN_PARAMS) {
-    $('clean').querySelector(`[data-v=${p.k}]`).textContent = `${Math.round(c[p.k])} ${p.unit}`;
-  }
-  $('denoiseParams').classList.toggle('off', !c.denoise || !engines.mic.denoiseAvailable);
-  $('gateParams').classList.toggle('off', !c.gate);
-  $('denoiseEnabled').title = engines.mic.denoiseAvailable
-    ? 'Supresión de ruido con IA (RNNoise)'
-    : 'No disponible: el micrófono no funciona a 48 kHz';
-}
-
-$('denoiseEnabled').addEventListener('change', (e) => {
-  state.mic.clean.denoise = e.target.checked;
-  syncCleanup();
-  changed();
-});
-$('gateEnabled').addEventListener('change', (e) => {
-  state.mic.clean.gate = e.target.checked;
-  syncCleanup();
-  changed();
-});
-
-// ---------- Compressor panel ----------
-
-function renderCompressor() {
-  const wrap = $('compParams');
-  const c = state.mic.comp;
-  wrap.innerHTML = '';
-  for (const p of COMP_PARAMS) {
-    const row = document.createElement('label');
-    row.className = 'comp-row';
-    row.innerHTML = `
-      <span class="comp-label">${p.label}<b data-v="${p.k}"></b></span>
-      <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${c[p.k]}" data-k="${p.k}">`;
-    row.querySelector('input').addEventListener('input', (e) => {
-      c[p.k] = parseFloat(e.target.value);
-      syncCompValues();
-      changed();
-    });
-    wrap.append(row);
-  }
-  syncCompValues();
-  applyLock();
-}
-
-function syncCompValues() {
-  const c = state.mic.comp;
-  for (const p of COMP_PARAMS) {
-    const v = c[p.k];
-    const text = p.k === 'ratio' ? `${v.toFixed(1)}${p.unit}` : `${p.k === 'release' ? Math.round(v) : v.toFixed(1)} ${p.unit}`;
-    $('compParams').querySelector(`[data-v=${p.k}]`).textContent = text;
-  }
-  $('comp').classList.toggle('off', !c.enabled);
-  drawCompCurve();
-}
-
-$('compEnabled').addEventListener('change', (e) => {
-  state.mic.comp.enabled = e.target.checked;
-  syncCompValues();
-  changed();
-});
-
-// Static transfer curve of the compressor (input vs output level), with the live input level.
-function compOutput(x, c) {
-  const over = x - c.threshold;
-  const slope = 1 / c.ratio - 1;
-  let gr = 0;
-  if (c.knee > 0 && Math.abs(over) <= c.knee / 2) gr = (slope * (over + c.knee / 2) ** 2) / (2 * c.knee);
-  else if (over > 0) gr = slope * over;
-  return x + (c.enabled ? gr + c.makeup : 0);
-}
-
-function drawCompCurve() {
-  const cv = $('compCurve');
-  const dpr = window.devicePixelRatio || 1;
-  const w = cv.clientWidth, h = cv.clientHeight;
-  if (!w) return;
-  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  const g = cv.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, w, h);
-  const c = state.mic.comp;
-  const toX = (db) => ((db + 60) / 60) * w;
-  const toY = (db) => h - ((db + 60) / 60) * h;
-
-  g.strokeStyle = '#262b3b';
-  g.lineWidth = 1;
-  for (const db of [-48, -36, -24, -12]) {
-    g.beginPath(); g.moveTo(toX(db) + 0.5, 0); g.lineTo(toX(db) + 0.5, h); g.stroke();
-    g.beginPath(); g.moveTo(0, toY(db) + 0.5); g.lineTo(w, toY(db) + 0.5); g.stroke();
-  }
-  g.setLineDash([3, 3]);
-  g.beginPath(); g.moveTo(0, h); g.lineTo(w, 0); g.stroke();
-  g.setLineDash([]);
-
-  if (c.enabled) {
-    g.strokeStyle = '#fb923c55';
-    g.beginPath(); g.moveTo(toX(c.threshold) + 0.5, 0); g.lineTo(toX(c.threshold) + 0.5, h); g.stroke();
-  }
-
-  g.beginPath();
-  for (let x = -60; x <= 0; x += 0.5) {
-    const y = toY(clamp(compOutput(x, c), -60, 6));
-    x === -60 ? g.moveTo(toX(x), y) : g.lineTo(toX(x), y);
-  }
-  g.strokeStyle = c.enabled ? '#fb923c' : '#5d6379';
-  g.lineWidth = 2;
-  g.stroke();
-
-  if (micInputPeak > 0 && engines.mic.running) {
-    const xin = clamp(20 * Math.log10(micInputPeak), -60, 0);
-    g.beginPath();
-    g.arc(toX(xin), toY(clamp(compOutput(xin, c), -60, 0)), 3.5, 0, Math.PI * 2);
-    g.fillStyle = '#fff';
-    g.fill();
-  }
 }
 
 // ---------- Graph ----------
@@ -598,26 +331,25 @@ function resize() {
 }
 
 function bandCoeffs() {
-  return cur().bands.map((b) => designBiquad(b, eng().sampleRate));
+  return state.bands.map((b) => designBiquad(b, engine.sampleRate));
 }
 
 function totalResponse(f, coeffs) {
   let db = 0;
-  cur().bands.forEach((b, i) => { if (b.enabled) db += biquadDB(coeffs[i], f, eng().sampleRate); });
+  state.bands.forEach((b, i) => { if (b.enabled) db += biquadDB(coeffs[i], f, engine.sampleRate); });
   return db;
 }
 
 function nodePos(b, i, coeffs) {
-  const y = FILTER_TYPES[b.type].hasGain ? b.gain : biquadDB(coeffs[i], b.freq, eng().sampleRate);
+  const y = FILTER_TYPES[b.type].hasGain ? b.gain : biquadDB(coeffs[i], b.freq, engine.sampleRate);
   return { x: fToX(b.freq), y: dbToY(clamp(y, -DB_RANGE, DB_RANGE)) };
 }
 
 function draw() {
   if (!W) return;
   ctx.clearRect(0, 0, W, H);
-  const c = cur(), e = eng();
+  const c = state, e = engine;
   const coeffs = bandCoeffs();
-  const selected = getSelected();
 
   // Grid
   ctx.font = '10px -apple-system, system-ui';
@@ -640,11 +372,10 @@ function draw() {
   }
 
   // Spectrum
-  const spectrum = spectra[state.tab];
   if (spectrum.length && c.enabled && e.running) {
     const n = spectrum.length;
     const grad = ctx.createLinearGradient(0, PAD.t, 0, H - PAD.b);
-    const rgb = isMic() ? '251, 146, 60' : '34, 211, 238';
+    const rgb = '34, 211, 238';
     grad.addColorStop(0, `rgba(${rgb}, 0.28)`);
     grad.addColorStop(1, `rgba(${rgb}, 0.02)`);
     ctx.beginPath();
@@ -686,8 +417,8 @@ function draw() {
     x === PAD.l ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
   }
   const lineGrad = ctx.createLinearGradient(PAD.l, 0, W - PAD.r, 0);
-  lineGrad.addColorStop(0, isMic() ? '#fb923c' : '#a78bfa');
-  lineGrad.addColorStop(1, isMic() ? '#f472b6' : '#22d3ee');
+  lineGrad.addColorStop(0, '#a78bfa');
+  lineGrad.addColorStop(1, '#22d3ee');
   ctx.strokeStyle = c.bypass ? '#5d6379' : lineGrad;
   ctx.lineWidth = 2.5;
   ctx.setLineDash(c.bypass ? [6, 6] : []);
@@ -722,7 +453,7 @@ let drag = null;
 function hitTest(mx, my) {
   const coeffs = bandCoeffs();
   let best = -1, bestD = 14;
-  cur().bands.forEach((b, i) => {
+  state.bands.forEach((b, i) => {
     const { x, y } = nodePos(b, i, coeffs);
     const d = Math.hypot(mx - x, my - y);
     if (d < bestD) { bestD = d; best = i; }
@@ -738,7 +469,7 @@ function localPos(e) {
 function showTooltip(i, x, y) {
   const tip = $('tooltip');
   if (i < 0) { tip.classList.add('hidden'); return; }
-  const b = cur().bands[i];
+  const b = state.bands[i];
   const gain = FILTER_TYPES[b.type].hasGain ? ` · ${fmtDB(b.gain)}` : '';
   tip.textContent = `${i + 1} · ${FILTER_TYPES[b.type].label} · ${fmtFreq(b.freq)}${gain} · Q ${b.q.toFixed(2)}`;
   tip.style.left = `${Math.min(x + 14, W - 220)}px`;
@@ -752,7 +483,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const i = hitTest(x, y);
   if (i < 0) return;
   setSelected(i);
-  const b = cur().bands[i];
+  const b = state.bands[i];
   drag = { i, startX: x, startY: y, freq: b.freq, gain: b.gain };
   canvas.setPointerCapture(e.pointerId);
   highlightSelected();
@@ -767,7 +498,7 @@ canvas.addEventListener('pointermove', (e) => {
     showTooltip(i, x, y);
     return;
   }
-  const b = cur().bands[drag.i];
+  const b = state.bands[drag.i];
   const fine = e.shiftKey ? 0.2 : 1;
   const fx = fToX(drag.freq) + (x - drag.startX) * fine;
   b.freq = clamp(Math.round(xToF(fx)), F_MIN, F_MAX);
@@ -803,7 +534,7 @@ canvas.addEventListener('wheel', (e) => {
   const { x, y } = localPos(e);
   const hit = hitTest(x, y);
   const i = hit >= 0 ? hit : getSelected();
-  const b = cur().bands[i];
+  const b = state.bands[i];
   if (!b) return;
   e.preventDefault();
   b.q = clamp(Math.round(b.q * Math.exp(-e.deltaY * 0.004) * 100) / 100, 0.1, 30);
@@ -825,19 +556,12 @@ function levelToPct(peak) {
   return clamp((db + 60) / 60, 0, 1) * 100;
 }
 
-function updateMeters(tab, msg) {
+function updateMeters(msg) {
   if (msg.spectrum) {
-    const prev = spectra[tab];
-    spectra[tab] = prev.length === msg.spectrum.length
-      ? prev.map((s, i) => (msg.spectrum[i] > s ? msg.spectrum[i] : s * 0.75 + msg.spectrum[i] * 0.25))
+    spectrum = spectrum.length === msg.spectrum.length
+      ? spectrum.map((s, i) => (msg.spectrum[i] > s ? msg.spectrum[i] : s * 0.75 + msg.spectrum[i] * 0.25))
       : msg.spectrum;
   }
-  if (tab === 'mic') {
-    micInputPeak = Math.max(...msg.in);
-    grDB = msg.gr < grDB ? msg.gr : grDB * 0.8 + msg.gr * 0.2;
-  }
-  if (tab !== state.tab) return;
-
   [...msg.in, ...msg.out].forEach((v, i) => {
     const pct = levelToPct(v);
     meterLevels[i] = pct > meterLevels[i] ? pct : meterLevels[i] * 0.85 + pct * 0.15;
@@ -845,38 +569,24 @@ function updateMeters(tab, msg) {
   });
   if (msg.clip) clipUntil = performance.now() + 1500;
   $('clip').classList.toggle('on', performance.now() < clipUntil);
-
-  if (tab === 'mic') {
-    const c = state.mic.clean;
-    $('voiceLed').classList.toggle('on', c.denoise && msg.voice > 0.5);
-    $('gateLed').classList.toggle('on', c.gate && msg.gate > -3);
-    $('mGR').style.height = `${clamp(-grDB / 24, 0, 1) * 100}%`;
-    $('grValue').textContent = `${grDB.toFixed(1)} dB`;
-    drawCompCurve();
-  }
   if (!drag) draw();
 
-  // No input at all for a while usually means the capture/microphone permission is missing.
+  // No input at all for a while usually means the system audio capture permission is missing.
   const silent = Math.max(...msg.in) === 0;
-  if (!silent) silentSince[tab] = null;
-  else if (silentSince[tab] === null) silentSince[tab] = performance.now();
+  if (!silent) silentSince = null;
+  else if (silentSince === null) silentSince = performance.now();
   renderBanner();
 }
 
 function renderBanner() {
-  const tab = state.tab, since = silentSince[tab];
-  const show = !bannerDismissed[tab] && since !== null && performance.now() - since >= 8000;
-  $('bannerText').innerHTML = tab === 'mic'
-    ? 'No llega señal del micrófono. Concede el permiso de <b>Micrófono</b> a Eargasm y comprueba la entrada seleccionada.'
-    : 'No llega audio al ecualizador. Si está sonando algo, concede el permiso de <b>Grabación de audio del sistema</b> a Eargasm (o a Electron en desarrollo) y reinicia la app.';
+  const show = !bannerDismissed && silentSince !== null && performance.now() - silentSince >= 8000;
+  $('bannerText').innerHTML = 'No llega audio al ecualizador. Si está sonando algo, concede el permiso de <b>Grabación de audio del sistema</b> a Eargasm y reinicia la app.';
   $('banner').classList.toggle('hidden', !show);
 }
 
 function resetMeters() {
   meterLevels.fill(0);
   meterEls.forEach((el) => { el.style.height = '0%'; });
-  $('mGR').style.height = '0%';
-  $('grValue').textContent = '0.0 dB';
   $('clip').classList.remove('on');
   $('banner').classList.add('hidden');
 }
@@ -897,51 +607,34 @@ window.eargasm.onMessage((msg) => {
     case 'devices':
       devices.outputs = msg.devices;
       devices.defaultOutputUID = msg.defaultUID;
-      devices.inputs = msg.inputs || [];
-      devices.defaultInputUID = msg.defaultInputUID;
       renderDevices();
       break;
     case 'status':
-    case 'micStatus': {
-      const tab = msg.type === 'status' ? 'system' : 'mic';
-      const e = engines[tab];
-      e.running = msg.running;
-      e.latency = msg.latency || null;
-      if (msg.sampleRate) e.sampleRate = msg.sampleRate;
-      if (tab === 'system') e.deviceName = msg.outputName;
-      else {
-        e.deviceName = msg.inputName;
-        e.cableName = msg.outputName;
-        e.monitoring = !!msg.monitoring;
-        e.denoiseAvailable = msg.denoiseAvailable !== false;
-        syncCleanup();
-      }
+      engine.running = msg.running;
+      engine.latency = msg.latency || null;
+      if (msg.sampleRate) engine.sampleRate = msg.sampleRate;
+      engine.deviceName = msg.outputName;
       if (!msg.running) {
-        spectra[tab] = [];
-        silentSince[tab] = null;
-        if (tab === state.tab) resetMeters();
+        spectrum = [];
+        silentSince = null;
+        resetMeters();
       }
       renderToolbar();
       draw();
       break;
-    }
     case 'meters':
-      updateMeters('system', msg);
-      break;
-    case 'micMeters':
-      updateMeters('mic', msg);
+      updateMeters(msg);
       break;
     case 'error':
       toast(msg.message);
       break;
     case 'tray':
-      // The menu bar controls the system chain.
       if (msg.action === 'start' || msg.action === 'stop') {
-        state.system.enabled = msg.action === 'start';
-        pushRun('system');
+        state.enabled = msg.action === 'start';
+        pushRun();
       } else if (msg.action === 'bypass') {
-        state.system.bypass = msg.value;
-        pushEQ('system');
+        state.bypass = msg.value;
+        pushEQ();
       }
       renderToolbar();
       draw();
@@ -952,13 +645,13 @@ window.eargasm.onMessage((msg) => {
 // ---------- Controls ----------
 
 $('power').addEventListener('click', () => {
-  cur().enabled = !cur().enabled;
+  state.enabled = !state.enabled;
   pushRun();
   renderToolbar();
 });
 
 function toggleBypass() {
-  cur().bypass = !cur().bypass;
+  state.bypass = !state.bypass;
   pushEQ();
   renderToolbar();
   draw();
@@ -966,39 +659,20 @@ function toggleBypass() {
 $('bypass').addEventListener('click', toggleBypass);
 
 $('buffer').addEventListener('change', (e) => {
-  cur().bufferFrames = parseInt(e.target.value, 10);
-  window.eargasm.send({ cmd: chain().cmd.buffer, frames: cur().bufferFrames });
+  state.bufferFrames = parseInt(e.target.value, 10);
+  window.eargasm.send({ cmd: 'buffer', frames: state.bufferFrames });
   scheduleSave();
 });
 
 $('device').addEventListener('change', (e) => {
-  const uid = e.target.value || null;
-  if (isMic()) state.mic.inputUID = uid; else state.system.outputUID = uid;
-  if (cur().enabled) pushRun(); else scheduleSave();
-});
-
-$('cable').addEventListener('change', (e) => {
-  state.mic.cableUID = e.target.value || null;
-  if (state.mic.enabled) pushRun('mic'); else scheduleSave();
-});
-
-$('monitor').addEventListener('click', () => {
-  state.mic.monitor = !state.mic.monitor;
-  window.eargasm.send(monitorCommand());
-  renderToolbar();
-  scheduleSave();
-});
-
-$('monitorGain').addEventListener('input', (e) => {
-  state.mic.monitorGain = parseFloat(e.target.value);
-  window.eargasm.send(monitorCommand());
-  scheduleSave();
+  state.outputUID = e.target.value || null;
+  if (state.enabled) pushRun(); else scheduleSave();
 });
 
 function setPreamp(v) {
   if (!Number.isFinite(v)) return;
-  const [lo, hi] = chain().gainRange;
-  cur().preamp = clamp(Math.round(v * 10) / 10, lo, hi);
+  const [lo, hi] = GAIN_RANGE;
+  state.preamp = clamp(Math.round(v * 10) / 10, lo, hi);
   renderToolbar();
   changed();
 }
@@ -1014,26 +688,26 @@ $('autoPreamp').addEventListener('click', () => {
 $('preset').addEventListener('change', (e) => applyPreset(e.target.value));
 
 $('savePreset').addEventListener('click', async () => {
-  const c = cur();
+  const c = state;
   const base = c.preset.replace(/ \*$/, '');
-  const name = await promptName(chain().presets[base] ? `${base} (mío)` : base);
+  const name = await promptName(BUILTIN_PRESETS[base] ? `${base} (mío)` : base);
   if (!name) return;
-  c.presets[name] = { bands: clone(c.bands), preamp: c.preamp, ...(isMic() ? { comp: clone(c.comp), clean: clone(c.clean) } : {}) };
+  c.presets[name] = { bands: clone(c.bands), preamp: c.preamp };
   c.preset = name;
   renderPresets();
   scheduleSave();
 });
 
 $('deletePreset').addEventListener('click', () => {
-  const c = cur();
+  const c = state;
   if (!c.presets[c.preset]) return;
   delete c.presets[c.preset];
-  applyPreset(chain().defaultPreset);
+  applyPreset(DEFAULT_PRESET);
 });
 
 $('addBand').addEventListener('click', () => {
   // Place the new band in the widest gap between existing bands.
-  const freqs = [F_MIN, ...cur().bands.map((b) => b.freq).sort((a, b) => a - b), F_MAX];
+  const freqs = [F_MIN, ...state.bands.map((b) => b.freq).sort((a, b) => a - b), F_MAX];
   let best = 1000, gap = 0;
   for (let i = 1; i < freqs.length; i++) {
     const g = Math.log(freqs[i] / freqs[i - 1]);
@@ -1042,22 +716,19 @@ $('addBand').addEventListener('click', () => {
   addBand(best, 0);
 });
 
-$('resetBands').addEventListener('click', () => applyPreset(isMic() ? 'Plano' : chain().defaultPreset));
-$('openPrivacy').addEventListener('click', () =>
-  window.eargasm.openPrivacySettings(isMic() ? 'Privacy_Microphone' : 'Privacy_AudioCapture'));
-$('dismissBanner').addEventListener('click', () => { bannerDismissed[state.tab] = true; $('banner').classList.add('hidden'); });
+$('resetBands').addEventListener('click', () => applyPreset(DEFAULT_PRESET));
+$('openPrivacy').addEventListener('click', () => window.eargasm.openPrivacySettings('Privacy_AudioCapture'));
+$('dismissBanner').addEventListener('click', () => { bannerDismissed = true; $('banner').classList.add('hidden'); });
 
 window.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select')) return;
   if (e.key === 'l' || e.key === 'L') { toggleLock(); return; }
-  if (e.key === '1') { setTab('system'); return; }
-  if (e.key === '2') { setTab('mic'); return; }
   if (state.locked) return;
   if (e.key === 'b' || e.key === 'B') toggleBypass();
-  if ((e.key === 'Delete' || e.key === 'Backspace') && cur().bands[getSelected()]) removeBand(getSelected());
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.bands[getSelected()]) removeBand(getSelected());
 });
 
-// Small inline dialog (window.prompt is not available in Electron).
+// Small inline dialog (window.prompt is not available in the app's web view).
 function promptName(initial) {
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
@@ -1091,50 +762,31 @@ function renderAll() {
   renderDevices();
   renderPresets();
   renderBands();
-  renderCompressor();
-  renderCleanup();
   renderBanner();
   draw();
 }
 
+const SAVED_KEYS = ['enabled', 'bypass', 'bands', 'preamp', 'preset', 'presets', 'outputUID', 'bufferFrames'];
+
 function restoreSettings(saved) {
   if (!saved) return;
-  if (saved.system || saved.mic) {
-    Object.assign(state.system, saved.system || {});
-    const { comp: savedComp, clean: savedClean, ...mic } = saved.mic || {};
-    Object.assign(state.mic, mic);
-    Object.assign(state.mic.comp, savedComp || {});
-    Object.assign(state.mic.clean, savedClean || {});
-    state.tab = CHAINS[saved.tab] ? saved.tab : 'system';
-    state.locked = !!saved.locked;
-  } else {
-    // Settings from before the microphone tab: everything belonged to the system chain.
-    const { locked, ...system } = saved;
-    Object.assign(state.system, system);
-    state.locked = !!locked;
-  }
+  // Older versions kept the EQ under `system` (next to the removed microphone tab).
+  const eq = saved.system || saved;
+  for (const k of SAVED_KEYS) if (eq[k] !== undefined) state[k] = eq[k];
+  state.locked = !!saved.locked;
   // An unmodified built-in preset always loads its current definition, so updates reach it.
-  for (const tab of Object.keys(CHAINS)) {
-    const c = state[tab], builtin = CHAINS[tab].presets[c.preset];
-    if (!builtin) continue;
-    c.bands = clone(builtin.bands);
-    c.preamp = builtin.preamp;
-    if (builtin.comp) c.comp = clone(builtin.comp);
-    if (builtin.clean) c.clean = clone(builtin.clean);
+  const builtin = BUILTIN_PRESETS[state.preset];
+  if (builtin) {
+    state.bands = clone(builtin.bands);
+    state.preamp = builtin.preamp;
   }
 }
 
 (async function boot() {
   restoreSettings(await window.eargasm.loadSettings());
   new ResizeObserver(resize).observe(canvas);
-  new ResizeObserver(drawCompCurve).observe($('compCurve'));
   renderAll();
-  window.eargasm.send(eqCommand('system'));
-  window.eargasm.send(eqCommand('mic'));
-  window.eargasm.send(compCommand());
-  window.eargasm.send(cleanCommand());
-  window.eargasm.send(monitorCommand());
-  pushRun('system');
-  if (state.mic.enabled) pushRun('mic');
+  window.eargasm.send(eqCommand());
+  pushRun();
   window.eargasm.send({ cmd: 'devices' });
 })();

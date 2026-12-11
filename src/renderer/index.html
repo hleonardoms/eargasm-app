@@ -2,18 +2,13 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
   <title>Eargasm</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="titlebar">
-    <div class="brand"><span class="logo">◉</span> eargasm</div>
-    <nav class="tabs">
-      <button class="tab" data-tab="system" title="Ecualizador del audio del sistema (1)"><span class="tab-dot"></span>Sistema</button>
-      <button class="tab" data-tab="mic" title="Ecualizador y compresor del micrófono (2)"><span class="tab-dot"></span>Micrófono</button>
-    </nav>
-    <div class="status" id="status">Iniciando motor…</div>
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region><span class="logo">◉</span> eargasm</div>
+    <div class="status" id="status" data-tauri-drag-region>Iniciando motor…</div>
   </header>
 
   <section class="toolbar">
@@ -24,7 +19,7 @@
 
     <div class="field-col">
       <label class="field">
-        <span id="deviceLabel">Salida</span>
+        <span>Salida</span>
         <select id="device"></select>
       </label>
       <div class="latency-row">
@@ -36,19 +31,6 @@
           <option value="1024">Búfer 1024</option>
         </select>
         <div id="latency" class="latency"></div>
-      </div>
-    </div>
-
-    <div class="field-col only-mic">
-      <label class="field" title="Dispositivo virtual al que se envía tu voz procesada. En Zoom, Meet o Discord elige ese dispositivo como micrófono.">
-        <span>Enviar a</span>
-        <select id="cable"></select>
-      </label>
-      <div class="latency-row">
-        <button id="monitor" class="pill ghost small" title="Escuchar tu voz procesada por la salida de Sistema. Usa auriculares para evitar acoples.">
-          <span class="label">Escucharme</span>
-        </button>
-        <input id="monitorGain" type="range" min="-30" max="6" step="1" class="mini-range" title="Volumen de escucha">
       </div>
     </div>
 
@@ -105,16 +87,9 @@
           <div class="meter"><div class="fill" id="mOutR"></div></div>
         </div>
       </div>
-      <div class="meter-group gr-group only-mic">
-        <div class="meter-title">GR</div>
-        <div class="meters">
-          <div class="meter gr"><div class="fill" id="mGR"></div></div>
-        </div>
-        <div class="gr-value" id="grValue">0.0 dB</div>
-      </div>
       </div>
       <div class="preamp">
-        <div class="meter-title" id="preampTitle">PREAMP</div>
+        <div class="meter-title">PREAMP</div>
         <input id="preampRange" type="range" min="-24" max="12" step="0.1" class="vertical">
         <input id="preampValue" type="number" min="-24" max="12" step="0.1" class="num">
         <button id="autoPreamp" class="pill ghost small" title="Ajusta el preamp para evitar saturación">Auto</button>
@@ -123,28 +98,6 @@
   </main>
 
   <section class="bands-bar">
-    <div class="clean only-mic" id="clean">
-      <div class="comp-head">
-        <span>Supresión de ruido IA <i id="voiceLed" class="led" title="Voz detectada"></i></span>
-        <label class="switch"><input type="checkbox" id="denoiseEnabled"><span></span></label>
-      </div>
-      <div class="clean-params" id="denoiseParams"></div>
-      <div class="comp-head">
-        <span>Puerta de ruido <i id="gateLed" class="led" title="Puerta abierta"></i></span>
-        <label class="switch" title="Activar puerta de ruido"><input type="checkbox" id="gateEnabled"><span></span></label>
-      </div>
-      <div class="clean-params" id="gateParams"></div>
-    </div>
-    <div class="comp only-mic" id="comp">
-      <div class="comp-head">
-        <span>Compresor</span>
-        <label class="switch" title="Activar compresor"><input type="checkbox" id="compEnabled"><span></span></label>
-      </div>
-      <div class="comp-body">
-        <canvas id="compCurve" title="Curva del compresor: nivel de entrada (horizontal) frente a salida (vertical)"></canvas>
-        <div class="comp-params" id="compParams"></div>
-      </div>
-    </div>
     <div class="bands" id="bands"></div>
     <div class="bands-actions">
       <button id="addBand" class="pill">+ Banda</button>
@@ -154,6 +107,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
+  <script src="bridge.js"></script>
   <script src="dsp.js"></script>
   <script src="app.js"></script>
 </body>

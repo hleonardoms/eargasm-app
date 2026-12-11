@@ -1,0 +1,3 @@
+# Core Audio process taps (CATapDescription) need macOS 14.2 or later.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "14.2"

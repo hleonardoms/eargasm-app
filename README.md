@@ -1,18 +1,30 @@
 # Eargasm
 
-Ecualizador paramétrico de sistema para macOS (Electron + motor nativo en Swift).
+Ecualizador paramétrico de sistema para macOS, escrito en Rust (Tauri + motor de audio nativo).
 
-Captura **todo el audio del sistema**, lo silencia en origen, le aplica el EQ y lo envía a la salida que elijas (altavoces, AirPods, interfaz USB…). No necesita drivers virtuales como BlackHole: usa los *Core Audio Process Taps* de macOS 14.2+.
+Captura **todo el audio del sistema**, lo silencia en origen, le aplica el EQ y lo envía a la salida que elijas (altavoces, AirPods, interfaz USB…). No necesita drivers virtuales: usa los *Core Audio Process Taps* de macOS 14.2+.
 
 ## Uso
 
+Requisitos: Rust (`rustup`), la CLI de Tauri y Xcode Command Line Tools.
+
 ```bash
-npm install     # instala Electron y compila el motor (requiere Xcode Command Line Tools)
-npm start       # abre la app
-npm run dist    # genera dist/mac-arm64/Eargasm.app
+cargo install tauri-cli --version "^2"   # una sola vez: instala `cargo tauri`
+
+./scripts/install-app.sh                 # compila la versión release y la instala en /Applications
+
+cd src-tauri
+cargo tauri build --debug --bundles app  # compila Eargasm.app (debug)…
+open target/debug/bundle/macos/Eargasm.app  # …y la abre
+cargo tauri dev                          # binario sin empaquetar, útil para la interfaz (ver nota)
+cargo test                               # pruebas del DSP
 ```
 
-La primera vez macOS pedirá permiso de **Grabación de audio del sistema**. Si lo deniegas, el EQ no recibe audio: actívalo en *Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema* (en desarrollo aparece como "Electron").
+> En `cargo tauri dev` el binario no va dentro de un `.app`, así que macOS atribuye la captura de audio a la terminal; para probar el audio usa el bundle.
+>
+> Diagnóstico: `open -n --env EARGASM_DEBUG=1 --stderr /tmp/eargasm.log src-tauri/target/debug/bundle/macos/Eargasm.app` registra los eventos del motor (`EARGASM_DEBUG=all` incluye los medidores).
+
+La primera vez macOS pedirá permiso de **Grabación de audio del sistema**. Si lo deniegas, el EQ no recibe audio: actívalo en *Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema* (aparece como "Eargasm").
 
 ## Controles
 
@@ -25,24 +37,10 @@ La primera vez macOS pedirá permiso de **Grabación de audio del sistema**. Si 
 
 ## Arquitectura
 
-- `native/EargasmEngine.swift` — tap global del sistema (excluyendo su propio proceso) + dispositivo agregado privado con la salida elegida. Biquads RBJ en cascada (double precision), analizador FFT y medidores. Se comunica por JSON línea a línea en stdin/stdout.
-- `src/main.js` — lanza y supervisa el motor, guarda ajustes, icono en la barra de menús.
-- `src/renderer/` — interfaz; `dsp.js` replica las fórmulas del motor para dibujar la curva exacta.
-
-## Micrófono
-
-La pestaña **Micrófono** procesa tu micrófono y lo envía a un cable virtual para usarlo en llamadas:
-
-```
-micrófono → supresión de ruido IA (RNNoise) → puerta de ruido → ganancia → EQ → compresor → BlackHole 2ch
-```
-
-1. Instala BlackHole: `brew install --cask blackhole-2ch` (y `sudo killall coreaudiod` si no aparece).
-2. Activa la pestaña Micrófono en Eargasm y concede el permiso de Micrófono.
-3. En Zoom/Meet/Teams/FaceTime elige **BlackHole 2ch** como micrófono.
-
-La supresión de ruido necesita 48 kHz (la app lo pide al micrófono automáticamente) y añade 10 ms de retardo.
-
-## Licencias de terceros
-
-- **RNNoise** (`vendor/rnnoise`), © Xiph.Org Foundation, Mozilla, Amazon, Jean-Marc Valin y otros — licencia BSD de 3 cláusulas, ver `vendor/rnnoise/COPYING`. `native/rnnoise-shim/os_support.h` suple un encabezado que falta en la versión 0.2.
+- `src-tauri/src/engine/` — motor de audio en Rust, dentro del mismo proceso que la app:
+  - `coreaudio.rs` — enlaces mínimos a la HAL de Core Audio.
+  - `mod.rs` — tap global del sistema (excluyendo su propio proceso) + dispositivo agregado privado con la salida elegida; hilo de control que recibe los comandos JSON de la interfaz y emite eventos.
+  - `dsp.rs` — biquads RBJ en cascada (double precision). Los medidores son atómicos y el estado de render solo lo toca el hilo de IO en tiempo real.
+  - `spectrum.rs` — analizador FFT (rustfft, misma escala que el vDSP original).
+- `src-tauri/src/main.rs` — ventana, icono en la barra de menús y ajustes (`~/Library/Application Support/Eargasm/settings.json`).
+- `src/renderer/` — interfaz; `bridge.js` expone `window.eargasm` sobre el IPC de Tauri y `dsp.js` replica las fórmulas del motor para dibujar la curva exacta.
