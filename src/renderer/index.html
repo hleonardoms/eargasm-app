@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Eargasm</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand"><span class="logo">◉</span> eargasm</div>
+    <nav class="tabs">
+      <button class="tab" data-tab="system" title="Ecualizador del audio del sistema (1)"><span class="tab-dot"></span>Sistema</button>
+      <button class="tab" data-tab="mic" title="Ecualizador y compresor del micrófono (2)"><span class="tab-dot"></span>Micrófono</button>
+    </nav>
+    <div class="status" id="status">Iniciando motor…</div>
+  </header>
+
+  <section class="toolbar">
+    <button id="power" class="pill power" title="Activar / desactivar el ecualizador">
+      <span class="dot"></span><span class="label">Apagado</span>
+    </button>
+    <button id="bypass" class="pill" title="Escuchar sin ecualización (B)">Bypass</button>
+
+    <div class="field-col">
+      <label class="field">
+        <span id="deviceLabel">Salida</span>
+        <select id="device"></select>
+      </label>
+      <div class="latency-row">
+        <select id="buffer" class="mini" title="Tamaño del búfer: menos = menos retardo, más = más estable">
+          <option value="64">Búfer 64</option>
+          <option value="128">Búfer 128</option>
+          <option value="256">Búfer 256</option>
+          <option value="512">Búfer 512</option>
+          <option value="1024">Búfer 1024</option>
+        </select>
+        <div id="latency" class="latency"></div>
+      </div>
+    </div>
+
+    <div class="field-col only-mic">
+      <label class="field" title="Dispositivo virtual al que se envía tu voz procesada. En Zoom, Meet o Discord elige ese dispositivo como micrófono.">
+        <span>Enviar a</span>
+        <select id="cable"></select>
+      </label>
+      <div class="latency-row">
+        <button id="monitor" class="pill ghost small" title="Escuchar tu voz procesada por la salida de Sistema. Usa auriculares para evitar acoples.">
+          <span class="label">Escucharme</span>
+        </button>
+        <input id="monitorGain" type="range" min="-30" max="6" step="1" class="mini-range" title="Volumen de escucha">
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <label class="field">
+      <span>Preset</span>
+      <select id="preset"></select>
+    </label>
+    <button id="savePreset" class="pill ghost icon-btn" title="Guardar como preset">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 3h11l3 3v15H5z"></path><path d="M8 3v5h7V3"></path><rect x="8" y="13" width="8" height="5" rx="1"></rect>
+      </svg>
+    </button>
+    <button id="deletePreset" class="pill ghost icon-btn" title="Eliminar preset de usuario">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h16"></path><path d="M10 11v6M14 11v6"></path><path d="M6 7l1 13h10l1-13"></path><path d="M9 7V4h6v3"></path>
+      </svg>
+    </button>
+    <button id="lock" class="pill ghost lock" title="Bloquear ajustes (L)">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5" y="11" width="14" height="10" rx="2"></rect>
+        <path class="shackle" d="M8 11V7a4 4 0 0 1 7.75-1.4"></path>
+      </svg>
+    </button>
+  </section>
+
+  <div id="banner" class="banner hidden">
+    <span id="bannerText"></span>
+    <button id="openPrivacy" class="pill ghost">Abrir Ajustes</button>
+    <button id="dismissBanner" class="pill ghost">✕</button>
+  </div>
+
+  <main class="main">
+    <div class="graph-wrap">
+      <canvas id="graph"></canvas>
+      <div id="tooltip" class="tooltip hidden"></div>
+      <div class="graph-hint">Doble clic: añadir banda · Arrastrar: frecuencia/ganancia · Rueda: Q · Clic derecho: eliminar</div>
+    </div>
+
+    <aside class="side">
+      <div class="meter-row">
+      <div class="meter-group">
+        <div class="meter-title">IN</div>
+        <div class="meters">
+          <div class="meter"><div class="fill" id="mInL"></div></div>
+          <div class="meter"><div class="fill" id="mInR"></div></div>
+        </div>
+      </div>
+      <div class="meter-group">
+        <div class="meter-title">OUT <span id="clip" class="clip"></span></div>
+        <div class="meters">
+          <div class="meter"><div class="fill" id="mOutL"></div></div>
+          <div class="meter"><div class="fill" id="mOutR"></div></div>
+        </div>
+      </div>
+      <div class="meter-group gr-group only-mic">
+        <div class="meter-title">GR</div>
+        <div class="meters">
+          <div class="meter gr"><div class="fill" id="mGR"></div></div>
+        </div>
+        <div class="gr-value" id="grValue">0.0 dB</div>
+      </div>
+      </div>
+      <div class="preamp">
+        <div class="meter-title" id="preampTitle">PREAMP</div>
+        <input id="preampRange" type="range" min="-24" max="12" step="0.1" class="vertical">
+        <input id="preampValue" type="number" min="-24" max="12" step="0.1" class="num">
+        <button id="autoPreamp" class="pill ghost small" title="Ajusta el preamp para evitar saturación">Auto</button>
+      </div>
+    </aside>
+  </main>
+
+  <section class="bands-bar">
+    <div class="clean only-mic" id="clean">
+      <div class="comp-head">
+        <span>Supresión de ruido IA <i id="voiceLed" class="led" title="Voz detectada"></i></span>
+        <label class="switch"><input type="checkbox" id="denoiseEnabled"><span></span></label>
+      </div>
+      <div class="clean-params" id="denoiseParams"></div>
+      <div class="comp-head">
+        <span>Puerta de ruido <i id="gateLed" class="led" title="Puerta abierta"></i></span>
+        <label class="switch" title="Activar puerta de ruido"><input type="checkbox" id="gateEnabled"><span></span></label>
+      </div>
+      <div class="clean-params" id="gateParams"></div>
+    </div>
+    <div class="comp only-mic" id="comp">
+      <div class="comp-head">
+        <span>Compresor</span>
+        <label class="switch" title="Activar compresor"><input type="checkbox" id="compEnabled"><span></span></label>
+      </div>
+      <div class="comp-body">
+        <canvas id="compCurve" title="Curva del compresor: nivel de entrada (horizontal) frente a salida (vertical)"></canvas>
+        <div class="comp-params" id="compParams"></div>
+      </div>
+    </div>
+    <div class="bands" id="bands"></div>
+    <div class="bands-actions">
+      <button id="addBand" class="pill">+ Banda</button>
+      <button id="resetBands" class="pill ghost">Restablecer</button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="dsp.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

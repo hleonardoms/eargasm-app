@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="0.55" stop-color="#6d28d9"/>
+      <stop offset="1" stop-color="#0891b2"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.8">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset="1" stop-color="#f0abfc"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#1e1040" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- macOS squircle -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+
+  <!-- vibration waves -->
+  <g fill="none" stroke-linecap="round" filter="url(#shadow)">
+    <path d="M 290 382 A 230 230 0 0 0 290 642" stroke="#ffffff" stroke-width="34" opacity="0.9"/>
+    <path d="M 222 330 A 310 310 0 0 0 222 694" stroke="#ffffff" stroke-width="30" opacity="0.55"/>
+    <path d="M 734 382 A 230 230 0 0 1 734 642" stroke="#ffffff" stroke-width="34" opacity="0.9"/>
+    <path d="M 802 330 A 310 310 0 0 1 802 694" stroke="#ffffff" stroke-width="30" opacity="0.55"/>
+  </g>
+
+  <!-- ear -->
+  <g transform="translate(512 490) scale(0.82) translate(-595 -525)" fill="none" stroke="#ffffff"
+     stroke-linecap="round" stroke-linejoin="round" filter="url(#shadow)">
+    <path stroke-width="62" d="M 440 480 C 430 345 520 270 605 270 C 705 270 765 350 765 440 C 765 520 715 560 685 600 C 652 645 655 690 615 740 C 585 778 525 790 492 752"/>
+    <path stroke-width="50" d="M 525 475 C 522 405 562 362 607 362 C 657 362 688 402 683 447 C 678 492 632 500 617 532 C 605 560 580 572 560 556"/>
+  </g>
+
+  <!-- EQ curve accent -->
+  <path d="M 300 812 C 360 812 380 772 430 772 C 480 772 500 832 560 832 C 620 832 650 782 724 792"
+        fill="none" stroke="url(#wave)" stroke-width="18" stroke-linecap="round" opacity="0.9"/>
+</svg>
